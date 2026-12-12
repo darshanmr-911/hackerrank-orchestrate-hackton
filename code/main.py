@@ -343,7 +343,7 @@ def analyze_pair(
         contribution = unit_contribution(request, ad["ad_id"], active_limit)
         incentive = as_decimal(request.get("incentive_cost_usd"), Decimal("0")) or Decimal("0")
         if outcome_status == "confirmed" and contribution is not None:
-            primary_value = float(Decimal(outcome_count) * (contribution - incentive))
+            primary_value = float(Decimal(outcome_count) * (contribution - incentive) - spend)
         else:
             primary_value = None
             if contribution is None:
@@ -382,10 +382,25 @@ def analyze_pair(
         satisfies_current_creative_constraint(ad, active_limit.get("reason", ""))
         if active_limit else (True, None)
     )
+    segment_by_window: dict[tuple[str, int, int], dict[str, Any]] = {}
+    delivery_id_set = set(expected_delivery_ids)
+    for row in data["tables"]["segments"]:
+        if row["delivery_id"] not in delivery_id_set or row["reported_on"] > as_of:
+            continue
+        key = (row["delivery_id"], row["segment_start_ms"], row["segment_end_ms"])
+        current = segment_by_window.get(key)
+        if current is None or (row["reported_on"], row["segment_report_id"]) > (
+            current["reported_on"], current["segment_report_id"]
+        ):
+            segment_by_window[key] = row
+    segments_by_delivery: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in segment_by_window.values():
+        segments_by_delivery[row["delivery_id"]].append(row)
     return {
         "scope": scope,
         "ad": ad,
         "deliveries": deliveries,
+        "segments": segments_by_delivery,
         "active_limit": active_limit,
         "cap": cap,
         "creative_allowed": creative_allowed,
@@ -603,6 +618,8 @@ def analyze_comparisons(
         definitions: set[str | None] = set()
         for arm_id, arm_rows in sorted(arms.items()):
             arm_spend = Decimal("0")
+            arm_net_value = Decimal("0")
+            net_value_complete = True
             arm_outcomes = 0
             arm_num = 0
             arm_den = 0
@@ -628,7 +645,22 @@ def analyze_comparisons(
                     complete = False
                     break
                 definitions.add(outcome.get("measurement_definition"))
-                arm_outcomes += int(outcome["count"])
+                outcome_count = int(outcome["count"])
+                arm_outcomes += outcome_count
+                if request["objective"] == "net_value":
+                    contribution = unit_contribution(
+                        request, candidate["ad"]["ad_id"], candidate["active_limit"]
+                    )
+                    if contribution is None:
+                        net_value_complete = False
+                    else:
+                        incentive = as_decimal(
+                            request.get("incentive_cost_usd"), Decimal("0")
+                        ) or Decimal("0")
+                        arm_net_value += (
+                            Decimal(outcome_count) * (contribution - incentive)
+                            - Decimal(str(delivery["spend_usd"]))
+                        )
                 add_reference(refs, outcome["report_id"], f"Completed A/B arm outcome for {test_row['delivery_id']}.")
                 secondary_rows = [
                     row for row in data["tables"]["secondary"]
@@ -664,7 +696,11 @@ def analyze_comparisons(
             elif request["objective"] == "max_confirmed_outcomes":
                 primary_text = f"{arm_outcomes} qualifying outcomes"
             else:
-                primary_text = f"{arm_outcomes} qualifying outcomes; signed contribution depends on the request terms"
+                primary_text = (
+                    f"net value ${float(arm_net_value):.2f} from {arm_outcomes} qualifying outcomes"
+                    if net_value_complete
+                    else f"{arm_outcomes} qualifying outcomes; net value unavailable without signed contribution"
+                )
             arm_summaries.append(
                 f"{arm_id} deliveries {', '.join(arm_deliveries)}: spend ${float(arm_spend):.2f}, "
                 f"{primary_text}; {request['secondary_metric']} {arm_num}/{arm_den}="
@@ -849,6 +885,8 @@ def peer_reference(
     delivery = next((d for d in data["tables"]["deliveries"] if d["delivery_id"] == delivery_id), None)
     if not delivery:
         return None, "The referenced delivery ID was not present in the supplied report."
+    if delivery["delivery_date"] > request["as_of"]:
+        return None, f"The referenced delivery is after the {request['as_of']} evidence cutoff."
     ad = next((a for a in data["tables"]["ads"] if a["ad_id"] == delivery["ad_id"]), None)
     if not ad:
         return None, "The referenced delivery has no matching ad catalog record."
@@ -880,6 +918,61 @@ def creative_recommendations(
 ) -> list[dict[str, Any]]:
     question = request["question"].lower()
     result: list[dict[str, Any]] = []
+    segment_request = any(term in question for term in (
+        "video segment",
+        "segment report",
+        "playback window",
+        "portion viewers saw",
+        "portion that actually ran",
+        "what played",
+        "actual clip",
+        "actual clips",
+        "delivered cut",
+        "served cut",
+        "delivered opening",
+        "video viewers received",
+        "video playback",
+    ))
+    if segment_request:
+        for candidate in candidates:
+            if not (candidate["ad"].get("media_path") or "").lower().endswith(".mp4"):
+                continue
+            for delivery in candidate["deliveries"]:
+                segment_rows = sorted(
+                    candidate["segments"].get(delivery["delivery_id"], []),
+                    key=lambda row: (row["segment_start_ms"], row["segment_end_ms"]),
+                )
+                if not segment_rows:
+                    continue
+                windows: list[str] = []
+                for segment in segment_rows:
+                    start_ms = segment["segment_start_ms"]
+                    end_ms = segment["segment_end_ms"]
+                    start = f"{start_ms // 60000:02d}:{(start_ms % 60000) / 1000:06.3f}"
+                    end = f"{end_ms // 60000:02d}:{(end_ms % 60000) / 1000:06.3f}"
+                    windows.append(
+                        f"{start}–{end} ({segment['playbacks_at_start']} starts, "
+                        f"{segment['playbacks_at_end']} ends, {segment['cta_clicks']} CTA clicks)"
+                    )
+                    add_reference(
+                        refs,
+                        segment["segment_report_id"],
+                        f"Video segment for {delivery['delivery_id']} from {start} to {end}: "
+                        f"{segment['playbacks_at_start']} playbacks at start, "
+                        f"{segment['playbacks_at_end']} at end, {segment['cta_clicks']} CTA clicks.",
+                    )
+                result.append({
+                    "ad_variant_id": candidate["ad"]["ad_id"],
+                    "element": "served video playback windows",
+                    "proposed_change": (
+                        "Review the delivered windows when designing the next edit; use segment "
+                        "engagement as a creative diagnostic, not as qualifying-outcome evidence."
+                    ),
+                    "reference": (
+                        f"{candidate['ad']['media_path']} in {delivery['delivery_id']}: "
+                        + "; ".join(windows)
+                    ),
+                })
     asset_request = any(term in question for term in ("look at", "match the", "what exactly", "actual", "creative", "specific timestamp", "specific image", "what to test"))
     if asset_request:
         allocated_ids = {row["ad_variant_id"] for row in allocations}
