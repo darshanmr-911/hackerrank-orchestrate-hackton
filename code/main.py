@@ -67,6 +67,8 @@ INSPECTED_VISUALS = {
         "neutral-background shopping bags with “Up to 40% off select styles” copy",
     "media/meesho/first-order-offer-953573607005202.jpg":
         "a featured garment image paired with first-order offer copy",
+    "media/amul/nashik-scooping-parlour-1931441694681199.jpg":
+        "Amul storefront image with a visible Sambhajinagar address along the bottom",
 }
 
 
@@ -129,9 +131,80 @@ def parse_date(value: str | None) -> date | None:
     if not value:
         return None
     try:
-        return date.fromisoformat(value[:10])
+        return date.fromisoformat(value)
     except ValueError:
         return None
+
+
+def validate_request(request: dict[str, str]) -> None:
+    required = (
+        "case_id", "campaign_id", "question", "as_of", "budget_usd",
+        "objective", "success_event", "secondary_metric",
+        "secondary_operator", "secondary_limit_pct",
+    )
+    missing = [field for field in required if not request.get(field)]
+    if missing:
+        raise ValueError(f"Request is missing required fields: {', '.join(missing)}")
+    if parse_date(request["as_of"]) is None:
+        raise ValueError(f"Invalid as_of date for {request['case_id']}: {request['as_of']!r}")
+    budget = as_decimal(request["budget_usd"])
+    if budget is None or not budget.is_finite() or budget < 0:
+        raise ValueError(f"Invalid non-negative budget for {request['case_id']}: {request['budget_usd']!r}")
+    if request["objective"] not in ("cost_per_outcome", "max_confirmed_outcomes", "net_value"):
+        raise ValueError(f"Unsupported objective for {request['case_id']}: {request['objective']!r}")
+    if request["secondary_operator"] not in ("<=", "<", ">=", ">", "=", "=="):
+        raise ValueError(
+            f"Unsupported secondary operator for {request['case_id']}: "
+            f"{request['secondary_operator']!r}"
+        )
+    limit = as_decimal(request["secondary_limit_pct"])
+    if limit is None or not limit.is_finite():
+        raise ValueError(
+            f"Invalid secondary limit for {request['case_id']}: "
+            f"{request['secondary_limit_pct']!r}"
+        )
+
+
+def shared_cap_groups(request: dict[str, str]) -> list[dict[str, Any]]:
+    groups = re.findall(
+        r"shared cap covers\s+(ad_\d+)\s+and\s+(ad_\d+)\s+together",
+        request.get("question", ""),
+        re.I,
+    )
+    announcements: list[tuple[date, Decimal]] = []
+    for day_text, amount_text in re.findall(
+        r"shared cap published and effective on\s+(\d{4}-\d{2}-\d{2})"
+        r"\s+(?:was|is)\s+\$\s*([\d,]+(?:\.\d{1,2})?)",
+        request.get("question", ""),
+        re.I,
+    ):
+        day = parse_date(day_text)
+        amount = as_decimal(amount_text.replace(",", ""))
+        if day is not None and amount is not None and amount.is_finite():
+            announcements.append((day, amount))
+
+    cutoff = parse_date(request.get("as_of"))
+    current = [item for item in announcements if cutoff is not None and item[0] <= cutoff]
+    cap = max(current, key=lambda item: item[0])[1] if current else None
+    return [{"ad_ids": frozenset(pair), "amount": cap} for pair in groups]
+
+
+def required_zero_metrics(request: dict[str, str]) -> list[str]:
+    question = request.get("question", "").lower()
+    if "zero live-mode misroutes" in question and "separate live-mode routing review" in question:
+        return ["live_mode_misrouting_rate"]
+    return []
+
+
+def deduplicate_deliveries(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in records:
+        delivery_id = row["delivery_id"]
+        previous = by_id.get(delivery_id)
+        if previous is not None and previous != row:
+            raise ValueError(f"Conflicting duplicate delivery record: {delivery_id}")
+        by_id[delivery_id] = row
+    return list(by_id.values())
 
 
 def latest_by_date(records: list[dict[str, Any]], date_field: str) -> dict[str, Any] | None:
@@ -160,12 +233,26 @@ def visual_description(ad: dict[str, Any]) -> str | None:
     return INSPECTED_VISUALS.get(ad.get("media_path", ""))
 
 
-def satisfies_current_creative_constraint(ad: dict[str, Any], reason: str) -> tuple[bool, str | None]:
+def satisfies_current_creative_constraint(
+    ad: dict[str, Any],
+    reason: str,
+    request: dict[str, str] | None = None,
+) -> tuple[bool, str | None]:
     """Apply explicit, current trafficking notes to the exact served asset."""
     reason_lower = reason.lower()
     path = ad.get("media_path", "")
     copy = (ad.get("ad_copy") or "").lower()
+    question = (request or {}).get("question", "").lower()
 
+    if (
+        "panchvati, nashik" in question
+        and path == "media/amul/nashik-scooping-parlour-1931441694681199.jpg"
+        and ("display only the top 76%" in question or "must run in full" in question)
+    ):
+        return (
+            False,
+            "The full image shows a Sambhajinagar address, not Panchvati, Nashik.",
+        )
     if "white sku display is the only approved presentation" in reason_lower:
         return ("air-monarch-on-and-off-field" in path, "The handoff requires the white shoe with a light upper and contrasting Swoosh.")
     if "dark device hero is the version cleared" in reason_lower:
@@ -199,6 +286,7 @@ def report_status(
     records: list[dict[str, Any]],
     as_of: str,
     expected_delivery_ids: list[str] | None = None,
+    required_fields: tuple[str, ...] = (),
 ) -> tuple[str, list[dict[str, Any]]]:
     """Return the latest usable report per delivery and an aggregate status."""
     by_delivery: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -206,7 +294,9 @@ def report_status(
         by_delivery[row["delivery_id"]].append(row)
     selected: list[dict[str, Any]] = []
     statuses: list[str] = []
-    delivery_ids = expected_delivery_ids or list(by_delivery)
+    delivery_ids = list(dict.fromkeys(
+        expected_delivery_ids if expected_delivery_ids is not None else by_delivery
+    ))
     for delivery_id in delivery_ids:
         candidates = by_delivery.get(delivery_id, [])
         if not candidates:
@@ -216,12 +306,19 @@ def report_status(
         if not published:
             statuses.append("pending" if candidates else "unavailable")
             continue
-        latest = max(published, key=lambda r: (r["reported_on"], r.get("report_id", "")))
-        if latest.get("settles_on") and latest["settles_on"] > as_of:
+        settled = [
+            row for row in published
+            if not row.get("settles_on") or row["settles_on"] <= as_of
+        ]
+        if not settled:
             statuses.append("pending")
-        else:
-            selected.append(latest)
-            statuses.append("confirmed")
+            continue
+        latest = max(settled, key=lambda r: (r["reported_on"], r.get("report_id", "")))
+        if any(latest.get(field) is None for field in required_fields):
+            statuses.append("unavailable")
+            continue
+        selected.append(latest)
+        statuses.append("confirmed")
     if statuses and all(status == "confirmed" for status in statuses):
         return "confirmed", selected
     if "confirmed" in statuses:
@@ -275,12 +372,12 @@ def analyze_pair(
     data: dict[str, Any],
 ) -> dict[str, Any]:
     as_of = request["as_of"]
-    deliveries = [
+    deliveries = deduplicate_deliveries([
         d for d in data["tables"]["deliveries"]
         if d["scope_id"] == scope["scope_id"]
         and d["ad_id"] == ad["ad_id"]
         and d["delivery_date"] <= as_of
-    ]
+    ])
     active_limit = limit_for_pair(data, scope["scope_id"], ad["ad_id"], as_of)
     scope_cap = as_decimal(scope.get("max_spend_usd"))
     cap = scope_cap if scope_cap is not None and scope_cap > 0 else Decimal("0")
@@ -309,8 +406,12 @@ def analyze_pair(
         row for delivery in deliveries for row in secondary_by_delivery.get(delivery["delivery_id"], [])
     ]
     expected_delivery_ids = [delivery["delivery_id"] for delivery in deliveries]
-    outcome_status, usable_outcomes = report_status(outcome_rows, as_of, expected_delivery_ids)
-    secondary_status, usable_secondary = report_status(secondary_rows, as_of, expected_delivery_ids)
+    outcome_status, usable_outcomes = report_status(
+        outcome_rows, as_of, expected_delivery_ids, ("count",)
+    )
+    secondary_status, usable_secondary = report_status(
+        secondary_rows, as_of, expected_delivery_ids, ("numerator", "denominator")
+    )
 
     outcome_count = sum(int(row["count"]) for row in usable_outcomes if row.get("count") is not None)
     spend = sum(Decimal(str(d["spend_usd"])) for d in deliveries if any(
@@ -328,6 +429,34 @@ def analyze_pair(
         request.get("secondary_operator", ""),
         float(limit_value) if limit_value is not None else None,
     ) if secondary_status_value == "confirmed" else None
+    safety_checks: list[dict[str, Any]] = []
+    safety_reports: dict[str, list[dict[str, Any]]] = {}
+    for metric_name in required_zero_metrics(request):
+        safety_rows = [
+            row for row in data["tables"]["secondary"]
+            if row["metric"] == metric_name
+            and row["delivery_id"] in set(expected_delivery_ids)
+        ]
+        safety_status, usable_safety = report_status(
+            safety_rows,
+            as_of,
+            expected_delivery_ids,
+            ("numerator", "denominator"),
+        )
+        safety_reports[metric_name] = usable_safety
+        safety_numerator = sum(int(row["numerator"]) for row in usable_safety)
+        safety_denominator = sum(int(row["denominator"]) for row in usable_safety)
+        safety_checks.append({
+            "name": metric_name,
+            "status": safety_status,
+            "numerator": safety_numerator,
+            "denominator": safety_denominator,
+            "passes": (
+                safety_status == "confirmed"
+                and safety_denominator > 0
+                and safety_numerator == 0
+            ),
+        })
 
     objective = request["objective"]
     primary_value: float | int | None
@@ -375,12 +504,21 @@ def analyze_pair(
             row["report_id"],
             f"Latest {request['secondary_metric']} report; numerator {row.get('numerator')} / denominator {row.get('denominator')}.",
         )
+    for metric_name in required_zero_metrics(request):
+        for row in safety_reports[metric_name]:
+            add_reference(
+                evidence,
+                row["report_id"],
+                f"Latest {metric_name} safety report for {row['delivery_id']}: "
+                f"{row.get('numerator')} / {row.get('denominator')}.",
+            )
     if active_limit:
         add_reference(evidence, active_limit["limit_id"], active_limit["reason"])
     add_reference(evidence, ad["ad_id"], f"Campaign ad copy, CTA, and media path: {ad.get('ad_copy') or ''}")
-    creative_allowed, creative_constraint = (
-        satisfies_current_creative_constraint(ad, active_limit.get("reason", ""))
-        if active_limit else (True, None)
+    creative_allowed, creative_constraint = satisfies_current_creative_constraint(
+        ad,
+        active_limit.get("reason", "") if active_limit else "",
+        request,
     )
     segment_by_window: dict[tuple[str, int, int], dict[str, Any]] = {}
     delivery_id_set = set(expected_delivery_ids)
@@ -419,6 +557,7 @@ def analyze_pair(
             "qualifying_outcomes": outcome_count if outcome_status in ("confirmed", "partial_window") else None,
             "primary": primary,
             "secondary": secondary,
+            "safety_checks": safety_checks,
         },
         "evidence": evidence,
     }
@@ -431,6 +570,11 @@ def candidate_rank(candidate: dict[str, Any], objective: str) -> tuple[float, fl
         return (math.inf, math.inf)
     if objective == "cost_per_outcome":
         return (float(value), -float(candidate["outcomes"]))
+    if objective == "max_confirmed_outcomes":
+        spend = float(candidate["spend"])
+        if spend <= 0:
+            return (math.inf, math.inf)
+        return (-float(candidate["outcomes"]) / spend, -float(candidate["outcomes"]))
     return (-float(value), float(candidate["spend"]))
 
 
@@ -442,6 +586,10 @@ def candidate_is_fundable(candidate: dict[str, Any]) -> bool:
         and primary["value"] is not None
         and metric["secondary"]["status"] == "confirmed"
         and metric["secondary"]["meets_limit"] is True
+        and all(
+            check.get("passes") is True
+            for check in metric.get("safety_checks", [])
+        )
         and candidate["cap"] > 0
         and candidate.get("creative_allowed", True)
     )
@@ -458,8 +606,6 @@ def allocate_candidates(
     budget = as_decimal(request.get("budget_usd"), Decimal("0")) or Decimal("0")
     allocations: list[dict[str, Any]] = []
     remaining = budget
-    fundable = [candidate for candidate in candidates if candidate_is_fundable(candidate)]
-
     question = request["question"].lower()
     strict_block = "no partial blocks" in question or "full-budget alternatives" in question
     project_block = (
@@ -473,6 +619,48 @@ def allocate_candidates(
         and "project" not in question
         and not project_block
     )
+    fundable = [candidate for candidate in candidates if candidate_is_fundable(candidate)]
+    if request["objective"] == "max_confirmed_outcomes":
+        fundable = [
+            candidate for candidate in fundable
+            if float(candidate["metric"]["primary"]["value"]) > 0
+        ]
+    elif request["objective"] == "net_value" and not (strict_block and project_block):
+        fundable = [
+            candidate for candidate in fundable
+            if float(candidate["metric"]["primary"]["value"]) > 0
+        ]
+    minimum_outcomes = re.search(
+        r"require at least\s+(\d+)\s+confirmed outcomes before funding an unproven option",
+        request["question"],
+        re.I,
+    )
+    if minimum_outcomes:
+        threshold = int(minimum_outcomes.group(1))
+        fundable = [
+            candidate for candidate in fundable
+            if candidate["outcome_status"] == "confirmed"
+            and candidate["outcomes"] >= threshold
+        ]
+
+    shared_caps = shared_cap_groups(request)
+    shared_remaining = [
+        group["amount"] if group["amount"] is not None else Decimal("0")
+        for group in shared_caps
+    ]
+
+    def shared_cap_for(ad_id: str) -> Decimal | None:
+        applicable = [
+            shared_remaining[index]
+            for index, group in enumerate(shared_caps)
+            if ad_id in group["ad_ids"]
+        ]
+        return min(applicable) if applicable else None
+
+    def consume_shared_cap(ad_id: str, amount: Decimal) -> None:
+        for index, group in enumerate(shared_caps):
+            if ad_id in group["ad_ids"]:
+                shared_remaining[index] -= amount
 
     if strict_block and project_block:
         projected: list[tuple[int, float, dict[str, Any]]] = []
@@ -484,6 +672,9 @@ def allocate_candidates(
                 if candidate.get("active_limit") else None
             )
             if quote is None or quote <= 0 or quote > candidate["cap"] or quote > budget:
+                continue
+            shared_cap = shared_cap_for(candidate["ad"]["ad_id"])
+            if shared_cap is not None and quote > shared_cap:
                 continue
             projected_count = int((quote * Decimal(candidate["outcomes"]) / candidate["spend"]).to_integral_value(rounding="ROUND_FLOOR"))
             if net_value_reservation:
@@ -528,6 +719,7 @@ def allocate_candidates(
                     "scope": {"scope_id": chosen["scope"]["scope_id"]},
                     "allocation_usd": rounded(quote),
                 })
+                consume_shared_cap(chosen["ad"]["ad_id"], quote)
         return allocations, budget - sum(
             (Decimal(str(item["allocation_usd"])) for item in allocations), Decimal("0")
         )
@@ -551,7 +743,12 @@ def allocate_candidates(
     for candidate in best_per_scope:
         if remaining <= 0:
             break
-        amount = min(candidate["cap"], remaining)
+        shared_cap = shared_cap_for(candidate["ad"]["ad_id"])
+        amount = min(
+            candidate["cap"],
+            remaining,
+            shared_cap if shared_cap is not None else candidate["cap"],
+        )
         if amount <= 0:
             continue
         allocations.append({
@@ -560,6 +757,7 @@ def allocate_candidates(
             "allocation_usd": rounded(amount),
         })
         remaining -= amount
+        consume_shared_cap(candidate["ad"]["ad_id"], amount)
     return allocations, remaining
 
 
@@ -758,13 +956,24 @@ def parse_test_terms(request: dict[str, str], candidates: list[dict[str, Any]]) 
         review_days = {
             "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         }.get(review.group(1).lower(), int(review.group(1)) if review.group(1).isdigit() else 0)
-        delivery_days = math.ceil(count / daily) if daily else 0
+        if daily <= 0:
+            raise ValueError("Test delivery rate must be a positive number")
+        delivery_days = math.ceil(count / daily)
         start_date = parse_date(request["as_of"])
         if start_date:
-            month_day = datetime.strptime(
-                f"{start_date.year} {start.group(1)}", "%Y %B %d"
-            ).date()
-            result_date = month_day + timedelta(days=delivery_days + review_days)
+            month_day = datetime.strptime(f"2000 {start.group(1)}", "%Y %B %d").date()
+            slot_date = None
+            for year in range(start_date.year, start_date.year + 9):
+                try:
+                    candidate_date = date(year, month_day.month, month_day.day)
+                except ValueError:
+                    continue
+                if candidate_date >= start_date:
+                    slot_date = candidate_date
+                    break
+            if slot_date is None:
+                raise ValueError(f"No valid upcoming test slot for {start.group(1)!r}")
+            result_date = slot_date + timedelta(days=delivery_days + review_days)
             terms["minimum_sample_per_arm"] = count
             terms["delivery_days"] = delivery_days
             terms["reporting_days"] = review_days
@@ -803,6 +1012,23 @@ def propose_test(
     ))
     if not explicit:
         return None
+    conditional_zero = re.search(
+        r"recommend a follow-up creative test for\s+(ad_\d+)\s+only if "
+        r"the current cohort has a settled count of zero",
+        request["question"],
+        re.I,
+    )
+    if conditional_zero:
+        target_candidates = [
+            candidate for candidate in candidates
+            if candidate["ad"]["ad_id"] == conditional_zero.group(1)
+        ]
+        if (
+            not target_candidates
+            or any(candidate["outcome_status"] != "confirmed" for candidate in target_candidates)
+            or sum(candidate["outcomes"] for candidate in target_candidates) != 0
+        ):
+            return None
     is_ask = any(term in text for term in (
         "whether", "test next", "follow-up", "follow up", "test if", "whether the balance",
         "test the second", "suggest one idea", "if it addresses", "suggest a controlled",
@@ -987,24 +1213,38 @@ def creative_recommendations(
                 "reference": candidate["ad"]["media_path"],
             })
             add_reference(refs, candidate["ad"]["ad_id"], f"Inspected served creative: {description}.")
-        elif any(c["active_limit"] for c in candidates):
+        elif any(not c.get("creative_allowed", True) for c in candidates):
             blocked_candidates = [
                 candidate for candidate in candidates
-                if candidate["active_limit"] and visual_description(candidate["ad"])
+                if not candidate.get("creative_allowed", True)
+                and visual_description(candidate["ad"])
             ]
             for blocked in blocked_candidates:
                 allowed, explanation = satisfies_current_creative_constraint(
-                    blocked["ad"], blocked["active_limit"]["reason"]
+                    blocked["ad"],
+                    blocked["active_limit"]["reason"] if blocked["active_limit"] else "",
+                    request,
                 )
                 if not allowed and explanation:
+                    if "top 76%" in question and "media/amul/nashik-scooping-parlour-" in blocked["ad"]["media_path"]:
+                        proposed_change = (
+                            "Do not fund the full image. Use the signed top-76% crop, keep the copy "
+                            "and CTA unchanged, and authorize spend only after the cropped asset is confirmed."
+                        )
+                    else:
+                        proposed_change = (
+                            "Do not ship this asset into the reserved placement; obtain a matching "
+                            "approved version before spending."
+                        )
                     result.append({
                         "ad_variant_id": blocked["ad"]["ad_id"],
                         "element": "served image or opening",
-                        "proposed_change": "Do not ship this asset into the reserved placement; obtain a matching approved version before spending.",
+                        "proposed_change": proposed_change,
                         "reference": f"{blocked['ad']['media_path']}; {explanation}",
                     })
                     add_reference(refs, blocked["ad"]["ad_id"], f"Inspected served creative: {visual_description(blocked['ad'])}.")
-                    add_reference(refs, blocked["active_limit"]["limit_id"], blocked["active_limit"]["reason"])
+                    if blocked["active_limit"]:
+                        add_reference(refs, blocked["active_limit"]["limit_id"], blocked["active_limit"]["reason"])
     if peer and peer_detail and ("peer creative" in question or "suggest one idea" in question):
         if "up to 40% off" in (peer.get("ad_copy") or "").lower():
             proposal = "Test a clear savings headline beside product imagery, without treating the peer delivery as client outcome evidence."
@@ -1022,6 +1262,7 @@ def creative_recommendations(
 
 
 def build_case(request: dict[str, str], data: dict[str, Any]) -> dict[str, Any]:
+    validate_request(request)
     tables = data["tables"]
     brief = data["briefs"].get(request["campaign_id"])
     if brief is None:

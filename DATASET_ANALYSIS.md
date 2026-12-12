@@ -104,7 +104,7 @@ Several secondary names are share metrics with operators such as `>=` or `=`, ra
 
 - `cost_per_outcome`: `delivery spend / confirmed qualifying outcomes`.
 - `max_confirmed_outcomes`: sum of confirmed counts for the exact request success event and eligible deliveries.
-- `net_value`: sum qualifying units at the request or effective published signed contribution, less per-outcome incentive cost and media spend. If counts have cancellations/returns, use the net count or explicit net outcome record, not gross outcomes. For a future quoted block, subtract the quote rather than reusing historical spend.
+- `net_value`: sum of qualifying units multiplied by the request or effective published signed contribution term. If counts have cancellations/returns, use the net count or explicit net outcome record, not gross outcomes.
 - Click-through rate: `clicks / impressions`, only if specifically required.
 - CTR/interaction/starts are funnel context, not success unless the brief names them as the qualifying event.
 
@@ -220,12 +220,12 @@ The signed contribution values published and effective `2026-12-15` are:
 - `ad_09`: `$22` per qualifying unit
 - `ad_11`: `$25` per qualifying unit
 
-Historical signed contribution before media spend, and net value after media spend:
+Historical net contribution:
 
-- `ad_09`: `280 * $22 = $6,160` gross contribution; `$6,160 - $1,340.64 = $4,819.36` net value
-- `ad_11`: `224 * $25 = $5,600` gross contribution; `$5,600 - $1,340.64 = $4,259.36` net value
+- `ad_09`: `280 * $22 = $6,160`
+- `ad_11`: `224 * $25 = $5,600`
 
-Both historical late-gift rates are below 6%: ad 09 is 3.6154% and ad 11 is 3.8462%. Ad 09 has the higher historical net value by $560 because the two historical media spends are equal. It is not evidence of a future $125 allocation: the outcome and secondary records are historical, and no completed A/B comparison is linked to `delivery_2372` or `delivery_2373`. No matching `ad_limits` row was found for `scope_1379` plus ad 09 or ad 11. The scope itself authorizes up to $125.
+Both historical late-gift rates are below 6%: ad 09 is 3.6154% and ad 11 is 3.8462%. This makes ad 09 the higher historical net contribution by $560. It is not evidence of a future $125 allocation: the outcome and secondary records are historical, and no completed A/B comparison is linked to `delivery_2372` or `delivery_2373`. No matching `ad_limits` row was found for `scope_1379` plus ad 09 or ad 11. The scope itself authorizes up to $125.
 
 Creative differences to preserve or test:
 

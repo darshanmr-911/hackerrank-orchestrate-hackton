@@ -44,7 +44,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_78` | **PASS** | 1 allocation(s), $125.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_80` | **PASS** | 1 allocation(s), $140.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_81` | **PASS** | 1 allocation(s), $155.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_82` | **PASS** | 2 allocation(s), $125.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_82` | **PASS** | 2 allocation(s), $110.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_83` | **PASS** | 1 allocation(s), $77.00 funded, $78.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_85` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_86` | **PASS** | 1 allocation(s), $160.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -139,7 +139,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_201` | **PASS** | 2 allocation(s), $115.00 funded, $45.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_202` | **PASS** | 1 allocation(s), $125.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_205` | **PASS** | 1 allocation(s), $85.00 funded, $55.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_207` | **PASS** | 2 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_207` | **PASS** | 2 allocation(s), $105.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_208` | **PASS** | 1 allocation(s), $145.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_209` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_210` | **PASS** | 0 allocation(s), $0.00 funded, $125.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -152,7 +152,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_217` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_218` | **PASS** | 1 allocation(s), $160.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_219` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_221` | **PASS** | 2 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_221` | **PASS** | 2 allocation(s), $115.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_222` | **PASS** | 1 allocation(s), $125.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_224` | **PASS** | 1 allocation(s), $75.00 funded, $55.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_225` | **PASS** | 1 allocation(s), $75.00 funded, $75.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -244,7 +244,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_329` | **PASS** | 1 allocation(s), $150.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_330` | **PASS** | 2 allocation(s), $102.00 funded, $33.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_331` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_332` | **PASS** | 2 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_332` | **PASS** | 2 allocation(s), $105.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_333` | **PASS** | 1 allocation(s), $65.00 funded, $85.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_334` | **PASS** | 2 allocation(s), $102.00 funded, $33.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_335` | **PASS** | 1 allocation(s), $75.00 funded, $75.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -277,7 +277,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_371` | **PASS** | 1 allocation(s), $155.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_372` | **PASS** | 1 allocation(s), $150.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_374` | **PASS** | 2 allocation(s), $170.00 funded, $37.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_375` | **PASS** | 2 allocation(s), $145.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_375` | **PASS** | 2 allocation(s), $130.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_376` | **PASS** | 1 allocation(s), $140.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_377` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_378` | **PASS** | 1 allocation(s), $135.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -293,7 +293,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_389` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_390` | **PASS** | 1 allocation(s), $75.00 funded, $75.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_391` | **PASS** | 1 allocation(s), $160.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_392` | **PASS** | 2 allocation(s), $140.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_392` | **PASS** | 2 allocation(s), $125.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_393` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_394` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_395` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -406,7 +406,7 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_520` | **PASS** | 0 allocation(s), $0.00 funded, $130.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_521` | **PASS** | 1 allocation(s), $155.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_522` | **PASS** | 0 allocation(s), $0.00 funded, $125.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_523` | **PASS** | 2 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_523` | **PASS** | 2 allocation(s), $105.00 funded, $15.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_525` | **PASS** | 1 allocation(s), $70.00 funded, $70.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_526` | **PASS** | 2 allocation(s), $100.00 funded, $30.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_528` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
@@ -502,8 +502,8 @@ The deterministic evaluator checks exact case coverage, the published CSV/JSON s
 | `case_632` | **PASS** | 1 allocation(s), $155.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_634` | **PASS** | 0 allocation(s), $0.00 funded, $155.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_635` | **PASS** | 1 allocation(s), $130.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_638` | **PASS** | 1 allocation(s), $150.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
-| `case_639` | **PASS** | 1 allocation(s), $150.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_638` | **PASS** | 0 allocation(s), $0.00 funded, $150.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
+| `case_639` | **PASS** | 0 allocation(s), $0.00 funded, $150.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_640` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_641` | **PASS** | 1 allocation(s), $120.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |
 | `case_642` | **PASS** | 1 allocation(s), $140.00 funded, $0.00 unallocated; metrics, evidence dates/joins, A/B design/results, eligibility, caps, budget, and JSON checks pass. |

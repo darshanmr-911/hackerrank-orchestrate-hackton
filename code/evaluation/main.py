@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import sys
 from collections import Counter
 from decimal import Decimal
@@ -38,25 +39,35 @@ def parse_array(value: str) -> list[dict[str, Any]]:
 
 
 def report_status(
-    records: list[dict[str, Any]], delivery_ids: list[str], as_of: str
+    records: list[dict[str, Any]],
+    delivery_ids: list[str],
+    as_of: str,
+    required_fields: tuple[str, ...] = (),
 ) -> tuple[str, list[dict[str, Any]]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in records:
         grouped.setdefault(row["delivery_id"], []).append(row)
     statuses: list[str] = []
     selected: list[dict[str, Any]] = []
-    for delivery_id in delivery_ids:
+    for delivery_id in dict.fromkeys(delivery_ids):
         candidates = grouped.get(delivery_id, [])
         published = [row for row in candidates if row["reported_on"] <= as_of]
         if not published:
             statuses.append("pending" if candidates else "unavailable")
             continue
-        latest = max(published, key=lambda row: (row["reported_on"], row["report_id"]))
-        if latest.get("settles_on") and latest["settles_on"] > as_of:
+        settled = [
+            row for row in published
+            if not row.get("settles_on") or row["settles_on"] <= as_of
+        ]
+        if not settled:
             statuses.append("pending")
-        else:
-            statuses.append("confirmed")
-            selected.append(latest)
+            continue
+        latest = max(settled, key=lambda row: (row["reported_on"], row["report_id"]))
+        if any(latest.get(field) is None for field in required_fields):
+            statuses.append("unavailable")
+            continue
+        statuses.append("confirmed")
+        selected.append(latest)
     if statuses and all(status == "confirmed" for status in statuses):
         return "confirmed", selected
     if "confirmed" in statuses:
@@ -137,10 +148,10 @@ def audit_metrics(
             if row["metric"] == request["secondary_metric"]
         ]
         outcome_state, usable_outcomes = report_status(
-            outcome_records, delivery_ids, request["as_of"]
+            outcome_records, delivery_ids, request["as_of"], ("count",)
         )
         secondary_state, usable_secondary = report_status(
-            secondary_records, delivery_ids, request["as_of"]
+            secondary_records, delivery_ids, request["as_of"], ("numerator", "denominator")
         )
         outcome_count = sum(
             int(row["count"]) for row in usable_outcomes if row.get("count") is not None
@@ -258,6 +269,44 @@ def audit_metrics(
                 issues.append(f"wrong secondary limit for {ad_id}/{scope_id}")
             if secondary.get("meets_limit") is not meets_limit:
                 issues.append(f"wrong secondary-limit result for {ad_id}/{scope_id}")
+
+        safety_checks = metric.get("safety_checks", [])
+        if not isinstance(safety_checks, list):
+            issues.append(f"invalid safety checks for {ad_id}/{scope_id}")
+            safety_checks = []
+        safety_by_name = {
+            check.get("name"): check for check in safety_checks if isinstance(check, dict)
+        }
+        for safety_name in agent.required_zero_metrics(request):
+            safety_records = [
+                report for delivery_id in delivery_ids
+                for report in secondary_by_delivery.get(delivery_id, [])
+                if report["metric"] == safety_name
+            ]
+            safety_state, usable_safety = report_status(
+                safety_records,
+                delivery_ids,
+                request["as_of"],
+                ("numerator", "denominator"),
+            )
+            safety_numerator = sum(int(row["numerator"]) for row in usable_safety)
+            safety_denominator = sum(int(row["denominator"]) for row in usable_safety)
+            safety_passes = (
+                safety_state == "confirmed"
+                and safety_denominator > 0
+                and safety_numerator == 0
+            )
+            recorded = safety_by_name.get(safety_name)
+            if not isinstance(recorded, dict) or any(
+                recorded.get(key) != expected
+                for key, expected in {
+                    "status": safety_state,
+                    "numerator": safety_numerator,
+                    "denominator": safety_denominator,
+                    "passes": safety_passes,
+                }.items()
+            ):
+                issues.append(f"incorrect or missing {safety_name} safety check for {ad_id}/{scope_id}")
 
         if projected:
             quote = (
@@ -527,7 +576,7 @@ def evaluate() -> tuple[list[str], Counter[str]]:
     outcomes_by_delivery: dict[str, list[dict[str, Any]]] = {}
     secondary_by_delivery: dict[str, list[dict[str, Any]]] = {}
     tests_by_comparison: dict[str, list[dict[str, Any]]] = {}
-    for row in tables["deliveries"]:
+    for row in agent.deduplicate_deliveries(tables["deliveries"]):
         deliveries_by_pair.setdefault((row["scope_id"], row["ad_id"]), []).append(row)
     for row in tables["outcomes"]:
         outcomes_by_delivery.setdefault(row["delivery_id"], []).append(row)
@@ -606,6 +655,39 @@ def evaluate() -> tuple[list[str], Counter[str]]:
             for delivery in rows
             if delivery["delivery_date"] <= request["as_of"]
         }
+        conditional_zero = re.search(
+            r"recommend a follow-up creative test for\s+(ad_\d+)\s+only if "
+            r"the current cohort has a settled count of zero",
+            request["question"],
+            re.I,
+        )
+        if conditional_zero and any(
+            comparison.get("status") == "proposed" for comparison in comparisons
+        ):
+            target_ad = conditional_zero.group(1)
+            target_delivery_ids = [
+                delivery["delivery_id"]
+                for (scope_id, ad_id), rows in deliveries_by_pair.items()
+                if scope_id in eligible_scope_ids and ad_id == target_ad
+                for delivery in rows
+                if delivery["delivery_date"] <= request["as_of"]
+            ]
+            target_outcomes = [
+                report for delivery_id in target_delivery_ids
+                for report in outcomes_by_delivery.get(delivery_id, [])
+                if report["event"] == request["success_event"]
+                and report["stage"] == "outcome"
+            ]
+            target_status, settled_target_outcomes = report_status(
+                target_outcomes, target_delivery_ids, request["as_of"], ("count",)
+            )
+            target_count = sum(
+                int(report["count"]) for report in settled_target_outcomes
+            )
+            if target_status != "confirmed" or target_count != 0:
+                issues.append(
+                    f"follow-up test for {target_ad} violates its settled-zero condition"
+                )
         explicit_delivery_ids = {
             delivery_id
             for delivery_id in indexes["deliveries"]
@@ -643,6 +725,22 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                     issues.append(f"allocation {ad_id}/{scope_id} lacks a supported primary result")
                 if metric.get("secondary", {}).get("meets_limit") is not True:
                     issues.append(f"allocation {ad_id}/{scope_id} lacks a passing secondary check")
+                if any(
+                    check.get("passes") is not True
+                    for check in metric.get("safety_checks", [])
+                    if isinstance(check, dict)
+                ):
+                    issues.append(f"allocation {ad_id}/{scope_id} fails a required safety check")
+                minimum_outcomes = re.search(
+                    r"require at least\s+(\d+)\s+confirmed outcomes before funding an unproven option",
+                    request["question"],
+                    re.I,
+                )
+                if minimum_outcomes and (
+                    metric.get("primary", {}).get("status") != "confirmed"
+                    or metric.get("qualifying_outcomes", -1) < int(minimum_outcomes.group(1))
+                ):
+                    issues.append(f"allocation {ad_id}/{scope_id} is below the confirmed-outcome floor")
             if scope:
                 cap = Decimal(str(scope["max_spend_usd"] or 0))
                 active_limits = [
@@ -652,8 +750,10 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                     and row["effective_on"] <= request["as_of"]
                     and row["reported_on"] <= request["as_of"]
                 ]
+                active_reason = ""
                 if active_limits:
                     latest = max(active_limits, key=lambda row: (row["effective_on"], row["reported_on"], row["limit_id"]))
+                    active_reason = latest["reason"]
                     if latest["max_spend_usd"] is None:
                         cap = Decimal("0")
                     else:
@@ -662,6 +762,29 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                         cap = Decimal("0")
                 if Decimal(str(amount)) > cap:
                     issues.append(f"allocation exceeds current scope/ad cap for {ad_id}/{scope_id}")
+                if ad:
+                    creative_allowed, _ = agent.satisfies_current_creative_constraint(
+                        ad, active_reason, request
+                    )
+                    if not creative_allowed:
+                        issues.append(f"allocation violates a current creative constraint for {ad_id}/{scope_id}")
+
+        for group in agent.shared_cap_groups(request):
+            funded = sum(
+                (
+                    Decimal(str(allocation["allocation_usd"]))
+                    for allocation in allocations
+                    if allocation.get("ad_variant_id") in group["ad_ids"]
+                    and isinstance(allocation.get("allocation_usd"), (int, float))
+                    and not isinstance(allocation.get("allocation_usd"), bool)
+                ),
+                Decimal("0"),
+            )
+            cap = group["amount"]
+            if cap is None and funded > 0:
+                issues.append("allocation uses a shared-cap ad group with no cap available by as_of")
+            elif cap is not None and funded > cap:
+                issues.append(f"allocations exceed the shared ad cap of ${cap}")
 
         unallocated = Decimal(str(plan["unallocated_budget_usd"]))
         if allocated > budget or unallocated < 0:
@@ -720,8 +843,12 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                 issues.append(f"future or unsettled secondary report cited: {source_id}")
             if secondary:
                 delivery = indexes["deliveries"].get(secondary["delivery_id"])
+                allowed_secondary_metrics = {
+                    request["secondary_metric"],
+                    *agent.required_zero_metrics(request),
+                }
                 if (
-                    secondary["metric"] != request["secondary_metric"]
+                    secondary["metric"] not in allowed_secondary_metrics
                     or not delivery
                     or delivery["delivery_id"] not in candidate_delivery_ids
                 ):
@@ -753,6 +880,50 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                 or segment["delivery_id"] not in candidate_delivery_ids
             ):
                 issues.append(f"future or unrelated video segment cited: {source_id}")
+
+        for allocation in allocations:
+            scope_info = allocation.get("scope")
+            scope_id = scope_info.get("scope_id") if isinstance(scope_info, dict) else None
+            ad_id = allocation.get("ad_variant_id")
+            pair_deliveries = agent.deduplicate_deliveries([
+                delivery
+                for delivery in deliveries_by_pair.get((scope_id, ad_id), [])
+                if delivery["delivery_date"] <= request["as_of"]
+            ])
+            delivery_ids = [delivery["delivery_id"] for delivery in pair_deliveries]
+            required_refs = {
+                source_id for source_id in (scope_id, ad_id, *delivery_ids)
+                if isinstance(source_id, str)
+            }
+            outcome_rows = [
+                report for delivery_id in delivery_ids
+                for report in outcomes_by_delivery.get(delivery_id, [])
+                if report["event"] == request["success_event"] and report["stage"] == "outcome"
+            ]
+            secondary_rows = [
+                report for delivery_id in delivery_ids
+                for report in secondary_by_delivery.get(delivery_id, [])
+                if report["metric"] == request["secondary_metric"]
+            ]
+            _, usable_outcomes = report_status(
+                outcome_rows, delivery_ids, request["as_of"], ("count",)
+            )
+            _, usable_secondary = report_status(
+                secondary_rows, delivery_ids, request["as_of"], ("numerator", "denominator")
+            )
+            required_refs.update(row["report_id"] for row in usable_outcomes)
+            required_refs.update(row["report_id"] for row in usable_secondary)
+            missing_refs = required_refs - reference_ids
+            if missing_refs:
+                issues.append(
+                    f"allocation {ad_id}/{scope_id} is missing evidence references: "
+                    f"{', '.join(sorted(missing_refs))}"
+                )
+
+        for creative in creatives:
+            ad_id = creative.get("ad_variant_id")
+            if ad_id is not None and ad_id not in reference_ids:
+                issues.append(f"creative recommendation is missing an evidence reference for {ad_id}")
 
         if not isinstance(plan.get("rationale"), str) or not plan["rationale"].strip():
             issues.append("rationale is missing or empty")
