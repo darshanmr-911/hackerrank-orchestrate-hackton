@@ -29,4 +29,4 @@ It also recomputes proposed-test cost, remaining budget, sample and timing field
 
 The run is deterministic and uses no LLM or external service. Model calls, input/output tokens, and estimated model cost are all zero; see [`evaluation/usage_report.md`](./evaluation/usage_report.md). The evaluator report is generated from the same full run as `output.csv`.
 
-The scored coding-agent traces were not exported as part of this workspace task. No trace files are fabricated or included by this solution.
+The original scored coding-agent traces were not available for export. Alternative development evidence, including the development log (log.txt) and Git commit history (git-history.txt), is provided separately. No artificial or fabricated agent traces have been included.
