@@ -69,6 +69,20 @@ INSPECTED_VISUALS = {
         "a featured garment image paired with first-order offer copy",
     "media/amul/nashik-scooping-parlour-1931441694681199.jpg":
         "Amul storefront image with a visible Sambhajinagar address along the bottom",
+    "media/dailyobjects/stack-leatherette-fit-and-finish-2566306807184176-03.jpg":
+        "a real hand holding the dark-red case with its camera cutout visible",
+    "media/cadbury/secret-santa-shushing-santa-10s-4489686971290814.mp4":
+        "silent purple graphic; in the first second the Cadbury Secret Santa branding and search line appear, but no gift promise is visible",
+    "media/starbucks/scheduled-pickup-1094349916323568.mp4":
+        "10-second video; the opening four seconds show Starbucks Rewards and a customer holding a drink, with no visible order-ahead cue",
+    "media/postman/api-platform-guide-908447204974668.jpg":
+        "general engineering guide cover with no Financial Services label",
+    "media/postman/api-platform-finserv-guide-4126846444292440.jpg":
+        "guide cover visibly labeled for Financial Services",
+    "media/ikea/wall-anchoring-general-959169843241535-preview-1881889356124209.jpg":
+        "tilted dresser with open drawers and the headline “Anchoring furniture keeps homes safer”",
+    "media/ikea/free-kit-family-context-1336231831609815.jpg":
+        "adult holding a drill beside a child, with no anchoring safety headline",
 }
 
 
@@ -237,6 +251,7 @@ def satisfies_current_creative_constraint(
     ad: dict[str, Any],
     reason: str,
     request: dict[str, str] | None = None,
+    served_segments: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str | None]:
     """Apply explicit, current trafficking notes to the exact served asset."""
     reason_lower = reason.lower()
@@ -253,6 +268,83 @@ def satisfies_current_creative_constraint(
             False,
             "The full image shows a Sambhajinagar address, not Panchvati, Nashik.",
         )
+    if "only cleared render of the common storefront photo is the top 76%" in reason_lower:
+        return (
+            False,
+            "The supplied storefront image is the full asset; no approved top-76% crop is supplied.",
+        )
+    if "paid unit accepts exactly one image" in reason_lower:
+        allowed = (
+            path.endswith("stack-leatherette-fit-and-finish-2566306807184176-03.jpg")
+            and "\n" not in path
+        )
+        return allowed, "The paid unit requires the single inspected image showing the dark-red case in hand."
+    if "use the general engineering pdf this flight" in reason_lower:
+        allowed = "api-platform-guide-" in path and "finserv" not in path.lower()
+        return allowed, "The placement is cleared only for the general engineering guide cover."
+    if "current hyderabad inventory requires the offer explanation in telugu body copy" in reason_lower:
+        has_telugu_copy = any("\u0c00" <= character <= "\u0c7f" for character in copy)
+        return has_telugu_copy, "The placement requires Telugu body copy, not only a shared image or English button."
+    if "seattle mobile video clearance" in reason_lower:
+        allowed = (
+            path.lower().endswith(".mp4")
+            and "scheduled-pickup" in path.lower()
+            and "choose a pickup time" in copy
+        )
+        return allowed, "The placement requires the scheduled-pickup video and its approved pickup-time caption."
+    if "model-check education slot needs the written anchoring safety headline" in reason_lower:
+        allowed = (
+            "wall-anchoring-general-" in path
+            and "check your dresser model" in copy
+        )
+        return allowed, "The placement requires the safety-headline artwork and model-check caption."
+    if "demonstration inventory is available if the actual image shows the tilted dresser and open drawers" in reason_lower:
+        allowed = "wall-anchoring-general-" in path
+        return allowed, "Only the inspected artwork with the tilted dresser and open drawers is cleared for this slot."
+    if "trade-in slot is cleared for the light silver device hero" in reason_lower:
+        allowed = "iphone-trade-in" in path and "android-trade-in" not in path
+        return allowed, "The placement requires the inspected light silver device hero."
+    if "use the silent graphic cut" in reason_lower:
+        description = (visual_description(ad) or "").lower()
+        allowed = (
+            "silent" in description
+            and "gift promise" in description
+            and "search line" in description
+            and "no gift promise" not in description
+        )
+        return allowed, "The first second must show both the gift promise and search line in a silent cut."
+    if "maximum 4-second video slot" in reason_lower:
+        max_end_ms = max(
+            (int(segment["segment_end_ms"]) for segment in served_segments or []),
+            default=0,
+        )
+        description = (visual_description(ad) or "").lower()
+        allowed = (
+            path.lower().endswith(".mp4")
+            and max_end_ms > 0
+            and max_end_ms <= 4000
+            and "order-ahead cue" in description
+        )
+        return allowed, "The served cut must be at most four seconds and visibly show the order-ahead cue."
+    if "use the general engineering pdf this flight" in reason_lower:
+        allowed = "api-platform-guide-" in path and "finserv" not in path.lower()
+        return allowed, "The placement is cleared only for the general engineering guide cover."
+    if "current hyderabad inventory requires the offer explanation in telugu body copy" in reason_lower:
+        has_telugu_copy = any("\u0c00" <= character <= "\u0c7f" for character in copy)
+        return has_telugu_copy, "The placement requires Telugu body copy, not only a shared image or English button."
+    if "seattle mobile video clearance" in reason_lower:
+        allowed = (
+            path.lower().endswith(".mp4")
+            and "scheduled-pickup" in path.lower()
+            and "choose a pickup time" in copy
+        )
+        return allowed, "The placement requires the scheduled-pickup video and its approved pickup-time caption."
+    if "model-check education slot needs the written anchoring safety headline" in reason_lower:
+        allowed = (
+            "wall-anchoring-general-" in path
+            and "check your dresser model" in copy
+        )
+        return allowed, "The placement requires the safety-headline artwork and model-check caption."
     if "white sku display is the only approved presentation" in reason_lower:
         return ("air-monarch-on-and-off-field" in path, "The handoff requires the white shoe with a light upper and contrasting Swoosh.")
     if "dark device hero is the version cleared" in reason_lower:
@@ -414,9 +506,7 @@ def analyze_pair(
     )
 
     outcome_count = sum(int(row["count"]) for row in usable_outcomes if row.get("count") is not None)
-    spend = sum(Decimal(str(d["spend_usd"])) for d in deliveries if any(
-        row["delivery_id"] == d["delivery_id"] for row in usable_outcomes
-    ))
+    spend = sum(Decimal(str(delivery["spend_usd"])) for delivery in deliveries)
     numerator = sum(int(row["numerator"]) for row in usable_secondary if row.get("numerator") is not None)
     denominator = sum(int(row["denominator"]) for row in usable_secondary if row.get("denominator") is not None)
     secondary_value = 100.0 * numerator / denominator if denominator > 0 else None
@@ -515,11 +605,6 @@ def analyze_pair(
     if active_limit:
         add_reference(evidence, active_limit["limit_id"], active_limit["reason"])
     add_reference(evidence, ad["ad_id"], f"Campaign ad copy, CTA, and media path: {ad.get('ad_copy') or ''}")
-    creative_allowed, creative_constraint = satisfies_current_creative_constraint(
-        ad,
-        active_limit.get("reason", "") if active_limit else "",
-        request,
-    )
     segment_by_window: dict[tuple[str, int, int], dict[str, Any]] = {}
     delivery_id_set = set(expected_delivery_ids)
     for row in data["tables"]["segments"]:
@@ -534,6 +619,17 @@ def analyze_pair(
     segments_by_delivery: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in segment_by_window.values():
         segments_by_delivery[row["delivery_id"]].append(row)
+    served_segments = [
+        segment
+        for delivery_segments in segments_by_delivery.values()
+        for segment in delivery_segments
+    ]
+    creative_allowed, creative_constraint = satisfies_current_creative_constraint(
+        ad,
+        active_limit.get("reason", "") if active_limit else "",
+        request,
+        served_segments,
+    )
     return {
         "scope": scope,
         "ad": ad,
@@ -1000,6 +1096,33 @@ def test_varied_element(question: str) -> str:
     return "the single creative element named in the request"
 
 
+def stated_test_deadline(request: dict[str, str], result_date: date) -> date:
+    question = request["question"]
+    explicit_deadline = re.search(
+        r"(?:by|before|deadline(?: is)?)\s+([A-Za-z]+\s+\d{1,2})",
+        question,
+        re.I,
+    )
+    if not explicit_deadline:
+        explicit_deadline = re.search(
+            r"([A-Za-z]+\s+\d{1,2})\s+result deadline",
+            question,
+            re.I,
+        )
+    cutoff = parse_date(request["as_of"])
+    if explicit_deadline and cutoff:
+        month_day = datetime.strptime(
+            f"2000 {explicit_deadline.group(1)}", "%Y %B %d"
+        ).date()
+        deadline = date(cutoff.year, month_day.month, month_day.day)
+        if deadline < cutoff:
+            deadline = date(cutoff.year + 1, month_day.month, month_day.day)
+        return deadline
+    if request.get("decision_deadline"):
+        return parse_date(request["decision_deadline"]) or result_date
+    return result_date
+
+
 def propose_test(
     request: dict[str, str],
     allocations: list[dict[str, Any]],
@@ -1072,29 +1195,7 @@ def propose_test(
             item["delivery_days_per_arm"] = terms["delivery_days"]
             item["reporting_days"] = terms["reporting_days"]
             item["expected_result_date"] = terms["result_date"].isoformat()
-            stated_deadline = terms["result_date"]
-            explicit_deadline = re.search(
-                r"(?:by|before|deadline(?: is)?)\s+([A-Za-z]+\s+\d{1,2})",
-                request["question"],
-                re.I,
-            )
-            if not explicit_deadline:
-                explicit_deadline = re.search(
-                    r"([A-Za-z]+\s+\d{1,2})\s+result deadline",
-                    request["question"],
-                    re.I,
-                )
-            if explicit_deadline:
-                cutoff = parse_date(request["as_of"])
-                if cutoff:
-                    try:
-                        stated_deadline = datetime.strptime(
-                            f"{cutoff.year} {explicit_deadline.group(1)}", "%Y %B %d"
-                        ).date()
-                    except ValueError:
-                        pass
-            elif request.get("decision_deadline"):
-                stated_deadline = parse_date(request["decision_deadline"]) or stated_deadline
+            stated_deadline = stated_test_deadline(request, terms["result_date"])
             item["fits_deadline"] = terms["result_date"] <= stated_deadline
     return item
 

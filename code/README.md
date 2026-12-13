@@ -2,7 +2,7 @@
 
 ## Requirements and reproduction
 
-The solution uses only the Python 3 standard library and the supplied kickoff files. From the repository root, run:
+The solution requires Python 3.10 or later and uses only the standard library plus the supplied kickoff files. `code.zip` stores these solution files at the archive root; extract its contents into the checkout's `code/` directory. From the repository root, run:
 
 ```bash
 python3 code/main.py
@@ -22,6 +22,8 @@ Completed comparisons are reported only when both or more arms have mature exact
 For requests that ask about delivered video playback windows, the agent cites available `video_segment_metrics` records with original-video timestamps, playback counts, and CTA clicks. These are creative diagnostics only; settled qualifying outcomes and secondary metrics determine funding. Visual validation is limited to curated assets described in the source, and the evaluator does not independently inspect creative media.
 
 The evaluator checks output shape and exact case coverage; recomputes primary and secondary metrics from eligible delivery/report joins; verifies evidence IDs, relationships, and cutoff dates; checks allocation budgets, eligibility, caps, and secondary limits; and validates completed comparison designs and arm calculations. Its verdicts are deterministic checks, not a claim of independent statistical or multimodal creative review.
+
+It also recomputes proposed-test cost, remaining budget, sample and timing fields when those terms are stated. Creative clearance rules are enforced for the inspected, explicitly constrained assets in the supplied cases; this is not a general visual-understanding system, so unrecognized creative requirements remain a limitation.
 
 ## Reproducibility and model use
 

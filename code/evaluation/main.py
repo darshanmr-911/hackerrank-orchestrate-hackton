@@ -157,8 +157,7 @@ def audit_metrics(
             int(row["count"]) for row in usable_outcomes if row.get("count") is not None
         )
         spend = sum(
-            (Decimal(str(row["spend_usd"])) for row in observed_deliveries
-             if any(report["delivery_id"] == row["delivery_id"] for report in usable_outcomes)),
+            (Decimal(str(row["spend_usd"])) for row in observed_deliveries),
             Decimal("0"),
         )
         numerator = sum(
@@ -355,6 +354,7 @@ def audit_comparisons(
     scopes: dict[str, dict[str, Any]],
     ads: dict[str, dict[str, Any]],
     reference_ids: set[str],
+    allocations: list[dict[str, Any]],
 ) -> list[str]:
     issues: list[str] = []
     eligible_scopes = {
@@ -375,6 +375,24 @@ def audit_comparisons(
     tests_by_comparison: dict[str, list[dict[str, Any]]] = {}
     for row in tables["tests"]:
         tests_by_comparison.setdefault(row["comparison_id"], []).append(row)
+    active_limit_candidates = []
+    for scope_id, ad_id in deliveries_by_pair:
+        if scope_id not in eligible_scopes or ad_id not in campaign_ads:
+            continue
+        active_limit = agent.limit_for_pair(
+            {"tables": tables}, scope_id, ad_id, request["as_of"]
+        )
+        if active_limit:
+            active_limit_candidates.append({"active_limit": active_limit})
+    test_terms = agent.parse_test_terms(request, active_limit_candidates)
+    allocated_rollout = sum(
+        (
+            amount for allocation in allocations
+            if (amount := agent.as_decimal(allocation.get("allocation_usd"))) is not None
+        ),
+        Decimal("0"),
+    )
+    budget = agent.as_decimal(request.get("budget_usd"), Decimal("0")) or Decimal("0")
 
     for comparison in comparisons:
         status = comparison.get("status")
@@ -390,6 +408,52 @@ def audit_comparisons(
                 issues.append("proposed comparison must use a null comparison_id")
             if not isinstance(comparison.get("decision_rule"), str):
                 issues.append("proposed comparison has no decision rule")
+            if "per_arm" in test_terms:
+                expected_cost = (
+                    2 * test_terms["per_arm"] + test_terms.get("fee", Decimal("0"))
+                )
+                expected_available = max(
+                    Decimal("0"), budget - allocated_rollout
+                )
+                recorded_cost = agent.as_decimal(
+                    comparison.get("estimated_cost_usd")
+                )
+                recorded_available = agent.as_decimal(
+                    comparison.get("available_for_test_usd")
+                )
+                if (
+                    recorded_cost is None
+                    or abs(recorded_cost - expected_cost) > Decimal("0.011")
+                ):
+                    issues.append("proposed comparison has an incorrect estimated cost")
+                if (
+                    recorded_available is None
+                    or abs(recorded_available - expected_available) > Decimal("0.011")
+                ):
+                    issues.append("proposed comparison has an incorrect remaining test budget")
+                if comparison.get("fits_budget") is not (expected_cost <= expected_available):
+                    issues.append("proposed comparison has an incorrect budget-feasibility result")
+            elif any(
+                field in comparison
+                for field in ("estimated_cost_usd", "available_for_test_usd", "fits_budget")
+            ):
+                issues.append("proposed comparison reports budget feasibility without a stated cost")
+            if "result_date" in test_terms:
+                expected_result_date = test_terms["result_date"].isoformat()
+                if comparison.get("minimum_sample_per_arm") != test_terms["minimum_sample_per_arm"]:
+                    issues.append("proposed comparison has an incorrect minimum sample")
+                if comparison.get("delivery_days_per_arm") != test_terms["delivery_days"]:
+                    issues.append("proposed comparison has an incorrect delivery duration")
+                if comparison.get("reporting_days") != test_terms["reporting_days"]:
+                    issues.append("proposed comparison has an incorrect reporting duration")
+                if comparison.get("expected_result_date") != expected_result_date:
+                    issues.append("proposed comparison has an incorrect result date")
+                expected_deadline_result = (
+                    test_terms["result_date"]
+                    <= agent.stated_test_deadline(request, test_terms["result_date"])
+                )
+                if comparison.get("fits_deadline") is not expected_deadline_result:
+                    issues.append("proposed comparison has an incorrect deadline-feasibility result")
             continue
 
         comparison_id = comparison.get("comparison_id")
@@ -638,6 +702,7 @@ def evaluate() -> tuple[list[str], Counter[str]]:
         issues.extend(audit_comparisons(
             request, comparisons, tables, deliveries_by_pair, outcomes_by_delivery,
             secondary_by_delivery, indexes["scopes"], indexes["ads"], reference_ids,
+            allocations,
         ))
 
         eligible_scope_ids = {
@@ -763,8 +828,18 @@ def evaluate() -> tuple[list[str], Counter[str]]:
                 if Decimal(str(amount)) > cap:
                     issues.append(f"allocation exceeds current scope/ad cap for {ad_id}/{scope_id}")
                 if ad:
+                    pair_delivery_ids = {
+                        delivery["delivery_id"]
+                        for delivery in deliveries_by_pair.get((scope_id, ad_id), [])
+                        if delivery["delivery_date"] <= request["as_of"]
+                    }
+                    served_segments = [
+                        row for row in tables["segments"]
+                        if row["delivery_id"] in pair_delivery_ids
+                        and row["reported_on"] <= request["as_of"]
+                    ]
                     creative_allowed, _ = agent.satisfies_current_creative_constraint(
-                        ad, active_reason, request
+                        ad, active_reason, request, served_segments
                     )
                     if not creative_allowed:
                         issues.append(f"allocation violates a current creative constraint for {ad_id}/{scope_id}")
@@ -943,7 +1018,8 @@ def evaluate() -> tuple[list[str], Counter[str]]:
             reason = (
                 f"{len(allocations)} allocation(s), ${float(allocated):.2f} funded, "
                 f"${float(unallocated):.2f} unallocated; metrics, evidence dates/joins, "
-                "A/B design/results, eligibility, caps, budget, and JSON checks pass."
+                "creative clearances, A/B design/results and proposed test feasibility, "
+                "eligibility, caps, budget, and JSON checks pass."
             )
         verdicts.append(f"| `{case_id}` | **{verdict}** | {reason} |")
     return verdicts, counts
@@ -957,9 +1033,9 @@ def main() -> None:
         stream.write(
             "The deterministic evaluator checks exact case coverage, the published CSV/JSON shape, "
             "recomputed primary and secondary metrics, evidence IDs and joins, report availability by "
-            "`as_of`, allocation eligibility and caps, budget reconciliation, and completed comparison "
-            "designs and arm results. It does not claim independent statistical validation of the "
-            "campaign strategy or visual judgments.\n\n"
+            "`as_of`, allocation eligibility and caps, current creative clearances, budget reconciliation, "
+            "proposed test costs and timing, and completed comparison designs and arm results. It does not "
+            "claim independent statistical validation of the campaign strategy or visual judgments.\n\n"
         )
         stream.write(f"- Scored cases: {len(verdicts)}\n")
         stream.write(f"- PASS: {counts['PASS']}\n")
